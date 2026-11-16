@@ -629,6 +629,38 @@ def render_for_timeline(project_dir: Path, overlay: dict[str, Any], source: Path
             "material": {k: material[k] for k in ("asset_id", "path", "sha256", "kind") if k in material} if material else None}
 
 
+def _content_matched(codes: list[str], texts: list[str]) -> dict[int, int]:
+    """Map menu code positions to the caption whose spoken content fits them (edit-style-profiles
+    fx_recommend). Exact intent matches first, then same category; one code per caption, so a
+    code listed twice lands on two different captions. Returns {} when the recommender is
+    unavailable. Keys are indexes into ``codes``, values indexes into ``texts``."""
+    try:
+        tools = str(skill_dir() / "tools")
+        if tools not in sys.path:
+            sys.path.insert(0, tools)
+        import fx_recommend  # noqa: PLC0415
+    except Exception:  # noqa: BLE001 - optional sibling skill; fall back to even spread
+        return {}
+    wants = []
+    for text in texts:
+        hit = fx_recommend.classify(text)
+        wants.append(fx_recommend._candidates(hit[0], text) if hit else [])
+    result: dict[int, int] = {}
+    used: set[int] = set()
+    for exact in (True, False):
+        for pos, code in enumerate(codes):
+            if pos in result:
+                continue
+            for i, cands in enumerate(wants):
+                if i in used or not cands:
+                    continue
+                if (code in cands) if exact else (code[0] in {c[0] for c in cands}):
+                    result[pos] = i
+                    used.add(i)
+                    break
+    return result
+
+
 def plan_from_menu(state: dict[str, Any], duration: float, codes: list[str], theme: str = "",
                    main: str = "", alt: str = "", font_ids: dict[str, str] | None = None) -> tuple[list[dict[str, Any]], str | None, list[str]]:
     """Turn a 風格菜單 order (codes + theme + card schemes) into fx overlays on this project.
@@ -660,10 +692,21 @@ def plan_from_menu(state: dict[str, Any], duration: float, codes: list[str], the
     if ends and len(anchors) > 1:
         slots.append((ends[0], anchors[-1][0], anchors[-1][1]))
     middle = anchors[1:-1] if len(anchors) > 2 else anchors
+    middle_text = ([str(c.get("text") or "") for c in captions[1:-1]] if len(captions) > 2
+                   else [str(c.get("text") or "") for c in captions])
+    matched = _content_matched(body, middle_text) if captions else {}
+    if matched:
+        warnings.append(f"依字幕內容放了 {len(matched)} 個效果，其餘平均分配")
+    taken = set(matched.values())
+    free = [i for i in range(len(middle)) if i not in taken] or list(range(len(middle)))
     if body and middle:
-        stride = max(1, len(middle) // len(body))
-        for i, code in enumerate(body):
-            a = middle[min(len(middle) - 1, i * stride)]
+        rest = [pos for pos in range(len(body)) if pos not in matched]
+        stride = max(1, len(free) // max(len(rest), 1))
+        for pos, code in enumerate(body):
+            if pos in matched:
+                a = middle[matched[pos]]
+            else:
+                a = middle[free[min(len(free) - 1, rest.index(pos) * stride)]]
             slots.append((code, a[0], a[1]))
     alt_key = alt if alt in cat.get("schemes", {}) else ""
     clean_fonts = {r: i for r, i in (font_ids or {}).items() if i} if not validate_font_ids(font_ids) else {}

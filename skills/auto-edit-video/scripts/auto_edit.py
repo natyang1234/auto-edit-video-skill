@@ -4360,7 +4360,7 @@ RETAKE_MIN_OPENING_CHARS = 3
 def _retake_tail_covered(tail: list[str], later: list[str]) -> bool:
     """Every abandoned token must reappear verbatim in the later take (no unique claim lost)."""
     later_text = "".join(later)
-    return all(token in later_text for token in tail)
+    return all(token and token in later_text for token in tail)
 
 
 def find_retake_candidates(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -4371,7 +4371,12 @@ def find_retake_candidates(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     attempt is proposed for deletion and the later complete take is kept, per the
     delete-earlier-keep-later rule. Proposals stay ``pending`` for human review.
     """
-    tokens = [normalized_token(str(word.get("text", ""))) for word in words]
+    # A token with U+FFFD is a broken byte-level ASR piece; every broken piece looks the
+    # same, so it can never prove a repeat. Treat it as unknown (blank).
+    tokens = [
+        "" if "\ufffd" in str(word.get("text", "")) else normalized_token(str(word.get("text", "")))
+        for word in words
+    ]
     found: list[dict[str, Any]] = []
     index = 0
     count = len(words)

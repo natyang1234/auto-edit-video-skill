@@ -33,6 +33,12 @@ class RetakeDetectionTest(unittest.TestCase):
         w = words("我們", "今天", "介紹", "產品功能甲", "我們", "今天", "介紹", "產品功能乙")
         self.assertEqual(auto_edit.find_retake_candidates(w), [])
 
+    def test_broken_asr_pieces_never_count_as_a_repeat(self) -> None:
+        w = words("我們", "直接", "\ufffd\ufffd", "\ufffd\ufffd", "看")
+        self.assertEqual(auto_edit.find_retake_candidates(w), [])
+        w = words("雪\ufffd", "雪\ufffd", "啦", "雪\ufffd", "雪\ufffd", "啦")
+        self.assertEqual(auto_edit.find_retake_candidates(w), [])
+
     def test_single_token_repeat_left_to_stutter_rule(self) -> None:
         w = words("我", "我", "喜歡")
         self.assertEqual(auto_edit.find_retake_candidates(w), [])

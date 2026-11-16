@@ -86,17 +86,18 @@ HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 BRAND_SLUG_RE = re.compile(r"^[a-z][a-z0-9]{1,23}$")
 
 
-def brand_source(slug: str, color: str, accent: str | None = None, name: str | None = None) -> dict[str, Any]:
+def brand_source(slug: str, color: str, accent: str | None = None, name: str | None = None,
+                 paper: str | None = None, ink: str | None = None) -> dict[str, Any]:
     """A palette source for one brand colour: tinted paper, near-black ink, brand main, accent gilt."""
     if not BRAND_SLUG_RE.fullmatch(slug):
         raise SystemExit("brand slug must be 2–24 chars, lowercase letters/digits, starting with a letter")
-    for label, value in (("--color", color), ("--accent", accent)):
+    for label, value in (("--color", color), ("--accent", accent), ("--paper", paper), ("--ink", ink)):
         if value is not None and not HEX_RE.fullmatch(value):
             raise SystemExit(f"{label} must look like #RRGGBB, got {value!r}")
     fx = _fx_theme()
     main = color.upper()
-    paper = fx.mix(main, "#FFFFFF", 0.94)
-    ink = fx.mix(main, "#000000", 0.86)
+    paper = (paper or fx.mix(main, "#FFFFFF", 0.94)).upper()
+    ink = (ink or fx.mix(main, "#000000", 0.86)).upper()
     gilt = (accent or fx.mix(main, "#F2C14E", 0.65)).upper()
     return {
         "no": slug,
@@ -280,9 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     br.add_argument("--color", required=True, help="brand primary colour #RRGGBB")
     br.add_argument("--accent", help="optional brand accent #RRGGBB (default: derived)")
     br.add_argument("--name", help="display name, e.g. D-Town")
+    br.add_argument("--paper", help="optional official light background #RRGGBB")
+    br.add_argument("--ink", help="optional official text colour #RRGGBB")
     args = parser.parse_args(argv)
     if args.cmd == "brand":
-        source = brand_source(args.slug, args.color, args.accent, args.name)
+        source = brand_source(args.slug, args.color, args.accent, args.name, args.paper, args.ink)
         catalog_ids = {f"theme-{str(e['no']).lower()}-paper" for e in _palettes()} | {"theme-kwons-paper"}
         if f"theme-{args.slug}-paper" in catalog_ids:
             raise SystemExit(f"{args.slug} collides with a palette-catalog theme id")

@@ -300,6 +300,30 @@
       "file": "style_pack__theme_088_navy.json",
       "label": "主題 088 墨綠奶油｜深底",
       "description": "palette-catalog「墨綠奶油」配色；宋體標題、深色卡片與亮色字。"
+    },
+    {
+      "id": "theme-dtown-paper",
+      "file": "style_pack__theme_dtown_paper.json",
+      "label": "品牌 D-Town｜紙底",
+      "description": "品牌主色 #C8A96E 推出的字幕與字卡配色；淺底深字。"
+    },
+    {
+      "id": "theme-dtown-navy",
+      "file": "style_pack__theme_dtown_navy.json",
+      "label": "品牌 D-Town｜深底",
+      "description": "品牌主色 #C8A96E 推出的字幕與字卡配色；深底亮字。"
+    },
+    {
+      "id": "theme-seeklight-paper",
+      "file": "style_pack__theme_seeklight_paper.json",
+      "label": "品牌 尋光者｜紙底",
+      "description": "品牌主色 #9C7638 推出的字幕與字卡配色；淺底深字。"
+    },
+    {
+      "id": "theme-seeklight-navy",
+      "file": "style_pack__theme_seeklight_navy.json",
+      "label": "品牌 尋光者｜深底",
+      "description": "品牌主色 #9C7638 推出的字幕與字卡配色；深底亮字。"
     }
   ]
 }
