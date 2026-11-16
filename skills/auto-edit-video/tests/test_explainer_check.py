@@ -44,6 +44,53 @@ class ExplainerCheckTest(unittest.TestCase):
         for name in ("richness", "beats", "small480"):
             self.assertTrue((out / f"{name}.png").is_file())
 
+    def _clip(self, name: str, seconds: str) -> Path:
+        path = self.tmp / name
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=gray:s=360x640:d={seconds}:r=25",
+                        "-pix_fmt", "yuv420p", str(path)], check=True)
+        return path
+
+    def test_one_frame_clip_does_not_crash(self) -> None:
+        out = self.tmp / "short"
+        code = explainer_check.main(["--video", str(self._clip("one.mp4", "0.04")), "--out", str(out)])
+        self.assertEqual(code, 0)
+        self.assertTrue((out / "report.json").is_file())
+
+    def test_still_tail_just_over_two_seconds_is_reported(self) -> None:
+        out = self.tmp / "tail"
+        explainer_check.main(["--video", str(self._clip("still.mp4", "2.4")), "--out", str(out)])
+        report = json.loads((out / "report.json").read_text("utf-8"))
+        self.assertEqual(len(report["still_ranges"]), 1)
+
+    def test_keyword_past_the_end_is_flagged_not_a_crash(self) -> None:
+        out = self.tmp / "late"
+        code = explainer_check.main(["--video", str(self.video), "--out", str(out),
+                                     "--keyword", "太晚@99", "--strict"])
+        report = json.loads((out / "report.json").read_text("utf-8"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["beats"][0]["verdict"], "超出片長")
+
+    def test_keyword_inside_last_frame_is_not_out_of_range(self) -> None:
+        out = self.tmp / "edge"
+        explainer_check.main(["--video", str(self.video), "--out", str(out), "--keyword", "尾@7.98"])
+        report = json.loads((out / "report.json").read_text("utf-8"))
+        self.assertNotEqual(report["beats"][0]["verdict"], "超出片長")
+
+    def test_transcript_keyword_with_space_matches_split_tokens(self) -> None:
+        tr = self.tmp / "tw.json"
+        tr.write_text(json.dumps({"words": [{"text": "go", "start": 1.0}, {"text": "new", "start": 3.0},
+                                            {"text": "york", "start": 3.5}]}), "utf-8")
+        out = self.tmp / "tr"
+        explainer_check.main(["--video", str(self.video), "--out", str(out),
+                              "--transcript", str(tr), "--keywords", "new york"])
+        report = json.loads((out / "report.json").read_text("utf-8"))
+        self.assertEqual([(b["word"], b["t"]) for b in report["beats"]], [("newyork", 3.0)])
+
+    def test_unreadable_video_exits_2(self) -> None:
+        bad = self.tmp / "bad.mp4"
+        bad.write_bytes(b"not a video")
+        self.assertEqual(explainer_check.main(["--video", str(bad), "--out", str(self.tmp / "bad")]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

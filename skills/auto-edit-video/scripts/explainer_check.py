@@ -14,7 +14,9 @@
                   "on beat" = little change just before, a clear change by +0.35 s.
 3. small480.png   keyword frames (or the 2.5 s samples) scaled to 480 px wide, to eyeball
                   whether captions and keywords still read on a phone.
-report.json       numbers behind the three sheets. --strict exits 1 when anything is flagged.
+report.json       numbers behind the three sheets. --strict exits 1 when a still stretch, a
+                  missed/early beat or a keyword past the end is found ("前後都在動" is listed
+                  for an eye check but does not fail). Exit 2 = the video could not be read.
 
 Distilled from chuspeeism/dashi-animationstyle (MIT): richness, beat-hit and 480-wide checks.
 Needs ffmpeg/ffprobe, numpy and Pillow. Read-only on the video.
@@ -31,8 +33,9 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ANALYSIS_W = 270
+ANALYSIS_W = 144
 STEP_S = 0.5
+FPS = 20              # analysis decode rate: 0.05 s grid, so -0.1 / +0.35 land on real frames
 SHEET_STEP_S = 2.5
 STILL_MAX_S = 2.0
 STILL_DIFF = 1.2      # mean abs grey difference (0–255) below this = no visible motion
@@ -51,25 +54,37 @@ def probe(video: Path) -> tuple[float, int, int]:
     return float(d["format"]["duration"]), int(st["width"]), int(st["height"])
 
 
-def grey_at(video: Path, t: float, w: int, h: int) -> np.ndarray:
-    """One grey frame at time t, scaled to ANALYSIS_W wide."""
-    sh = max(2, round(h * ANALYSIS_W / w / 2) * 2)
-    raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-ss", f"{max(t, 0):.3f}", "-i", str(video), "-frames:v", "1",
-         "-vf", f"scale={ANALYSIS_W}:{sh},format=gray", "-f", "rawvideo", "-"],
-        capture_output=True, check=True).stdout
-    if len(raw) < ANALYSIS_W * sh:
-        return np.zeros((sh, ANALYSIS_W), dtype=np.float32)
-    return np.frombuffer(raw[: ANALYSIS_W * sh], dtype=np.uint8).reshape(sh, ANALYSIS_W).astype(np.float32)
+class Frames:
+    """The whole video decoded once to small grey frames at FPS (one ffmpeg process)."""
+
+    def __init__(self, video: Path, w: int, h: int):
+        self.sh = max(2, round(h * ANALYSIS_W / w / 2) * 2)
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(video),
+             "-vf", f"fps={FPS},scale={ANALYSIS_W}:{self.sh},format=gray", "-f", "rawvideo", "-"],
+            capture_output=True, check=True).stdout
+        size = ANALYSIS_W * self.sh
+        n = len(raw) // size
+        if n == 0:
+            raise RuntimeError("no frames decoded")
+        self.data = np.frombuffer(raw[: n * size], dtype=np.uint8).reshape(n, self.sh, ANALYSIS_W)
+
+    def at(self, t: float) -> np.ndarray:
+        i = min(max(int(round(t * FPS)), 0), len(self.data) - 1)
+        return self.data[i].astype(np.float32)
 
 
-def rgb_at(video: Path, t: float, width: int) -> Image.Image:
+def rgb_at(video: Path, t: float, width: int, duration: float) -> Image.Image:
+    t = min(max(t, 0.0), max(duration - 0.05, 0.0))
     raw = subprocess.run(
-        ["ffmpeg", "-v", "error", "-ss", f"{max(t, 0):.3f}", "-i", str(video), "-frames:v", "1",
+        ["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
          "-vf", f"scale={width}:-2", "-f", "image2pipe", "-vcodec", "png", "-"],
-        capture_output=True, check=True).stdout
+        capture_output=True).stdout
     from io import BytesIO
-    return Image.open(BytesIO(raw)).convert("RGB")
+    try:
+        return Image.open(BytesIO(raw)).convert("RGB")
+    except Exception:  # noqa: BLE001 - unreadable frame: grey placeholder keeps the sheet usable
+        return Image.new("RGB", (width, int(width * 16 / 9)), "#808080")
 
 
 def diff(a: np.ndarray, b: np.ndarray, band: float) -> float:
@@ -80,6 +95,8 @@ def diff(a: np.ndarray, b: np.ndarray, band: float) -> float:
 def still_ranges(times: list[float], diffs: list[float]) -> list[tuple[float, float]]:
     """diffs[i] = change between times[i] and times[i+1]."""
     ranges, start = [], None
+    if len(times) < 2:
+        return ranges
     for i, d in enumerate(diffs):
         if d < STILL_DIFF:
             start = times[i] if start is None else start
@@ -104,12 +121,12 @@ def keywords_from(args: argparse.Namespace) -> list[tuple[str, float]]:
                 found.append((str(o["text"])[:16], float(o.get("start", 0))))
     if args.transcript and args.keywords:
         words = [w for w in json.loads(Path(args.transcript).read_text("utf-8")).get("words", []) if isinstance(w, dict)]
-        for kw in [k.strip() for k in args.keywords.split(",") if k.strip()]:
-            text = ""
-            spans = []
-            for w in words:
-                spans.append((len(text), float(w["start"])))
-                text += str(w.get("text", ""))
+        # Compare with whitespace removed, so "new york" matches the tokens "new" + "york".
+        text, spans = "", []
+        for w in words:
+            spans.append((len(text), float(w["start"])))
+            text += "".join(str(w.get("text", "")).split())
+        for kw in ["".join(k.split()) for k in args.keywords.split(",") if k.strip()]:
             pos = text.find(kw)
             while pos != -1:
                 start = max(s for off, s in spans if off <= pos)
@@ -160,18 +177,22 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     out.mkdir(parents=True, exist_ok=True)
     duration, w, h = probe(video)
     band = args.caption_band
+    frames = Frames(video, w, h)
+    last_t = max(duration - 1.0 / FPS, 0.0)
 
-    # 1. richness
-    times = [round(i * STEP_S, 3) for i in range(int(duration / STEP_S) + 1) if i * STEP_S < duration - 0.05]
-    greys = [grey_at(video, t, w, h) for t in times]
+    # 1. richness (the clip's last frame is always a sample, so a still tail is not missed)
+    times = [round(i * STEP_S, 3) for i in range(int(last_t / STEP_S) + 1)]
+    if not times or last_t - times[-1] > 1e-3:
+        times.append(round(last_t, 3))
+    greys = [frames.at(t) for t in times]
     diffs = [diff(a, b, band) for a, b in zip(greys, greys[1:])]
     still = still_ranges(times, diffs)
     cell_w = 160
     cells = []
     t = 0.0
-    while t < duration - 0.05:
+    while t <= last_t + 1e-6:
         flag = any(a <= t <= b for a, b in still)
-        cells.append((rgb_at(video, t, cell_w), f"{t:.1f}s" + (" 靜止" if flag else ""), flag))
+        cells.append((rgb_at(video, t, cell_w, duration), f"{t:.1f}s" + (" 靜止" if flag else ""), flag))
         t += SHEET_STEP_S
     sheet(cells, 6, out / "richness.png", f"①豐富度：每 {SHEET_STEP_S}s 一格；紅框＝超過 {STILL_MAX_S:.0f}s 沒有動作（字幕帶不算）")
 
@@ -179,9 +200,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     kws = keywords_from(args)
     beats, bcells = [], []
     for word, t in kws:
-        g_prev = grey_at(video, t - PRE_S - 0.2, w, h)
-        g_pre = grey_at(video, t - PRE_S, w, h)
-        g_post = grey_at(video, min(t + POST_S, duration - 0.05), w, h)
+        if t >= duration:
+            beats.append({"word": word, "t": round(t, 2), "before": None, "change": None, "verdict": "超出片長"})
+            continue
+        g_prev = frames.at(min(t - PRE_S - 0.2, last_t))
+        g_pre = frames.at(min(t - PRE_S, last_t))
+        g_post = frames.at(min(t + POST_S, last_t))
         before = diff(g_prev, g_pre, band)
         change = diff(g_pre, g_post, band)
         hit = change >= HIT_DIFF and before < change * BEFORE_RATIO
@@ -194,21 +218,21 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         else:
             verdict = "沒變化"       # nothing new appears when the word is spoken
         beats.append({"word": word, "t": round(t, 2), "before": round(before, 2), "change": round(change, 2), "verdict": verdict})
-        bcells.append((rgb_at(video, t - PRE_S, cell_w), f"{word} −0.1s", False))
-        bcells.append((rgb_at(video, min(t + POST_S, duration - 0.05), cell_w), f"+0.35s {verdict}",
+        bcells.append((rgb_at(video, t - PRE_S, cell_w, duration), f"{word} −0.1s", False))
+        bcells.append((rgb_at(video, t + POST_S, cell_w, duration), f"+0.35s {verdict}",
                        verdict in ("沒變化", "提早")))
     sheet(bcells, 6, out / "beats.png", "②卡點：每個關鍵詞前 0.1s／後 0.35s；紅框＝沒卡上（沒變化或提早）")
 
     # 3. 480 wide
-    sample = [t for _, t in kws] or [c for c in np.arange(0, duration - 0.05, SHEET_STEP_S)]
-    small = [(rgb_at(video, float(t), 480), f"{float(t):.1f}s", False) for t in sample[:8]]
+    sample = [t for _, t in kws if t < duration] or [float(c) for c in np.arange(0, last_t + 1e-6, SHEET_STEP_S)]
+    small = [(rgb_at(video, float(t), 480, duration), f"{float(t):.1f}s", False) for t in sample[:8]]
     sheet(small, 4 if w < h else 2, out / "small480.png", "③縮到 480 寬：字幕和關鍵字要一眼讀得到（人工看）")
 
     report = {
         "video": str(video), "duration_s": round(duration, 2), "size": [w, h], "caption_band": band,
         "still_ranges": [[round(a, 2), round(b, 2)] for a, b in still],
         "beats": beats,
-        "beats_missed": [b for b in beats if b["verdict"] in ("沒變化", "提早")],
+        "beats_missed": [b for b in beats if b["verdict"] in ("沒變化", "提早", "超出片長")],
         "beats_unclear": [b for b in beats if b["verdict"] == "前後都在動"],
         "keywords_source": "none" if not kws else "given",
         "images": {k: str(out / f"{k}.png") for k in ("richness", "beats", "small480")},
@@ -232,7 +256,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--caption-band", type=float, default=0.22, help="底部字幕帶占畫面高度比例（不算動作）")
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args(argv)
-    report = run(args)
+    try:
+        report = run(args)
+    except (subprocess.CalledProcessError, FileNotFoundError, RuntimeError, KeyError, ValueError) as exc:
+        print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False))
+        return 2
     print(json.dumps({k: report[k] for k in ("still_ranges", "beats_missed", "images")}, ensure_ascii=False))
     flagged = bool(report["still_ranges"] or report["beats_missed"])
     return 1 if (args.strict and flagged) else 0
