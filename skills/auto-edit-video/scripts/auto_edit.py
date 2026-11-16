@@ -4353,6 +4353,98 @@ def analyze_edit_candidates(
     return sorted(candidates, key=lambda item: (item["start"], item["end"], item["id"]))
 
 
+RETAKE_MAX_OPENING_TOKENS = 6
+RETAKE_MAX_TAIL_TOKENS = 8
+RETAKE_MAX_SPAN_S = 6.0
+RETAKE_MIN_OPENING_CHARS = 3
+def _retake_tail_covered(tail: list[str], later: list[str]) -> bool:
+    """Every abandoned token must reappear verbatim in the later take (no unique claim lost)."""
+    later_text = "".join(later)
+    return all(token in later_text for token in tail)
+
+
+def find_retake_candidates(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Detect "said it wrong, started the sentence again" (false start / retake).
+
+    A retake is an opening of >= 2 tokens (>= 3 characters) that is spoken, abandoned
+    within a few tokens, and then started again with the same opening. The earlier
+    attempt is proposed for deletion and the later complete take is kept, per the
+    delete-earlier-keep-later rule. Proposals stay ``pending`` for human review.
+    """
+    tokens = [normalized_token(str(word.get("text", ""))) for word in words]
+    found: list[dict[str, Any]] = []
+    index = 0
+    count = len(words)
+    while index < count:
+        match: tuple[int, int] | None = None
+        for length in range(min(RETAKE_MAX_OPENING_TOKENS, count - index), 1, -1):
+            opening = tokens[index : index + length]
+            if not all(opening) or sum(len(t) for t in opening) < RETAKE_MIN_OPENING_CHARS:
+                continue
+            last_restart = min(index + length + RETAKE_MAX_TAIL_TOKENS, count - length)
+            for restart in range(index + length, last_restart + 1):
+                if tokens[restart : restart + length] != opening:
+                    continue
+                span = float(words[restart]["start"]) - float(words[index]["start"])
+                if span > RETAKE_MAX_SPAN_S:
+                    break
+                attempt = restart - index
+                tail = tokens[index + length : restart]
+                later = tokens[restart : restart + attempt + 4]
+                if _retake_tail_covered(tail, later):
+                    match = (restart, length)
+                break
+            if match:
+                break
+        if match is None:
+            index += 1
+            continue
+        restart, _length = match
+        attempt_words = words[index:restart]
+        found.append(
+            {
+                "start": float(attempt_words[0]["start"]),
+                "end": float(attempt_words[-1]["end"]),
+                "text": "".join(str(word.get("text", "")) for word in attempt_words),
+                "word_ids": [str(word["id"]) for word in attempt_words],
+            }
+        )
+        index = restart
+    return found
+
+
+def add_retake_candidates(
+    candidates: list[dict[str, Any]], transcript: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Add retake proposals (pre-selected for deletion) and drop smaller proposals inside them."""
+    words = [item for item in transcript.get("words", []) if isinstance(item, dict)]
+    retakes = find_retake_candidates(words)
+    if not retakes:
+        return candidates
+    covered = {word_id for item in retakes for word_id in item["word_ids"]}
+    kept = [
+        item
+        for item in candidates
+        if item["type"] == "silence" or not set(item.get("word_ids", [])) <= covered
+    ]
+    for item in retakes:
+        new_edit_candidate(
+            kept,
+            "false_start",
+            item["start"],
+            item["end"],
+            item["text"],
+            "medium",
+            "retake: same opening restarted; delete earlier attempt, keep later complete take "
+            "(keep it if the repeat is intentional parallel phrasing)",
+            item["word_ids"],
+        )
+    ordered = sorted(kept, key=lambda item: (item["start"], item["end"], item["id"]))
+    for number, item in enumerate(ordered, start=1):
+        item["id"] = f"edit-{number:04d}"
+    return ordered
+
+
 def cmd_analyze_edits(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest).expanduser().resolve()
     project_dir = manifest_path.parent
@@ -4368,12 +4460,14 @@ def cmd_analyze_edits(args: argparse.Namespace) -> int:
         return die("working/subtitles_words.json must be a JSON array")
     threshold = float(manifest.get("editing", {}).get("silence_threshold_s", 0.3))
     candidates = analyze_edit_candidates(transcript, raw_compatibility, threshold)
+    if manifest.get("editing", {}).get("remove_false_starts", True):
+        candidates = add_retake_candidates(candidates, transcript)
     has_word_timestamps = bool(transcript.get("words"))
     payload = {
         "schema_version": SCHEMA_VERSION,
         "source": "working/transcript_words.json",
         "generated_at": now_utc(),
-        "detector": "deterministic-low-risk-v1",
+        "detector": "deterministic-v2-retake",
         "warning": None
         if has_word_timestamps
         else "word timestamps unavailable; destructive edit proposals were skipped",

@@ -107,6 +107,10 @@ MP4 to review real mask edges. Never substitute a cloud background-removal API.
 If the local rembg environment or model is absent, leave those templates
 disabled and report the missing capability.
 
+Brand caption colours (2026-11-16): `scripts/theme_packs.py brand <slug> --color "#RRGGBB" [--accent "#RRGGBB"] --name 品牌名`
+turns one brand colour into a `theme-<slug>-paper|navy` pack pair (caption text,
+outline and keyword colours derived from it, contrast-checked: text 4.5:1, keyword
+3:1); pin the pack like any theme. Do not invent brand colours — ask nat for them.
 Colour themes (`theme-<no>-paper|navy` style packs; `scripts/theme_packs.py list|build`)
 and the `fx` effect-layer overlay (HyperFrames blocks from `edit-style-profiles`,
 rendered by `scripts/fx_overlay.py`; Studio "加入特效" and `/fx-menu`;
@@ -272,9 +276,14 @@ the rule **delete the earlier failed attempt and retain the later complete one**
 Do not cut a word tail or unique claim.
 
 `import-whisper` accepts a local Whisper JSON with word timestamps.
-`analyze-edits` currently auto-proposes only the deterministic low-risk subset:
-silence, standalone filler, and immediate short stutter. Longer repetition and
-false-start decisions remain routed through the existing cut-review workflow.
+`analyze-edits` auto-proposes silence, standalone filler, immediate short
+stutter, and (since 2026-11-16, when `editing.remove_false_starts` is true)
+retakes: an opening of 2+ tokens that is abandoned and restarted within a few
+words is typed `false_start`, risk `medium`, pre-selected for deletion
+(earlier attempt deleted, later complete take kept) and still `pending` until the
+destructive-edit gate. Retakes whose abandoned words would not reappear in the
+later take are not proposed (no unique claim lost); intentional parallel
+phrasing must be unticked in the review page.
 
 ### 4. Stop at the destructive-edit gate
 

@@ -18,6 +18,13 @@ Usage::
     python3 theme_packs.py build              # the palette-catalog presets
     python3 theme_packs.py build 075 021      # specific themes
     python3 theme_packs.py list
+    python3 theme_packs.py brand dtown --color "#C8102E" --name D-Town [--accent "#F2C14E"]
+
+``brand`` turns one brand primary colour (plus an optional accent) into the
+same paper/navy pack pair, so captions get the brand's own text, outline and
+keyword colours.  Contrast is enforced by ``fx_theme.derive_roles`` (ink 9:1,
+navy 7:1, accent 3:1 on paper, accent-2 4.5:1 on navy) and re-checked here.
+The pack stays in the manifest, so the brand setting is reusable per project.
 """
 from __future__ import annotations
 
@@ -72,10 +79,48 @@ def _readable_mix(fx, text: str, ground: str) -> str:
 
 def pack_for(theme_no: str, variant: str) -> dict[str, Any]:
     """Build one style pack dict for a palette-catalog theme and variant."""
+    return pack_for_source(_theme_source(theme_no), variant)
+
+
+HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+BRAND_SLUG_RE = re.compile(r"^[a-z][a-z0-9]{1,23}$")
+
+
+def brand_source(slug: str, color: str, accent: str | None = None, name: str | None = None) -> dict[str, Any]:
+    """A palette source for one brand colour: tinted paper, near-black ink, brand main, accent gilt."""
+    if not BRAND_SLUG_RE.fullmatch(slug):
+        raise SystemExit("brand slug must be 2–24 chars, lowercase letters/digits, starting with a letter")
+    for label, value in (("--color", color), ("--accent", accent)):
+        if value is not None and not HEX_RE.fullmatch(value):
+            raise SystemExit(f"{label} must look like #RRGGBB, got {value!r}")
+    fx = _fx_theme()
+    main = color.upper()
+    paper = fx.mix(main, "#FFFFFF", 0.94)
+    ink = fx.mix(main, "#000000", 0.86)
+    gilt = (accent or fx.mix(main, "#F2C14E", 0.65)).upper()
+    return {
+        "no": slug,
+        "zh": name or slug,
+        "brand": True,
+        "roles": {"paper": paper, "ink": ink, "main": main, "gilt": gilt},
+    }
+
+
+def caption_contrast(pack: dict[str, Any]) -> dict[str, float]:
+    """Caption text vs outline, keyword colour vs outline (what viewers actually read)."""
+    fx = _fx_theme()
+    palette = pack["tokens"]["palette"]
+    return {
+        "text_on_outline": round(fx.contrast(palette["ink"], palette["bg"]), 2),
+        "keyword_on_outline": round(fx.contrast(palette["caption_emphasis"], palette["bg"]), 2),
+    }
+
+
+def pack_for_source(source: dict[str, Any], variant: str) -> dict[str, Any]:
+    """Build one style pack dict from a palette source (catalog theme or brand)."""
     if variant not in VARIANT_LABELS:
         raise ValueError(f"unknown variant: {variant}")
     fx = _fx_theme()
-    source = _theme_source(theme_no)
     roles, _notes = fx.derive(source)
     template = json.loads(TEMPLATE.read_text("utf-8"))
     paper, ink = roles["paper"], roles["ink"]
@@ -135,8 +180,18 @@ def pack_for(theme_no: str, variant: str) -> dict[str, Any]:
 
 
 def _label(theme_no: str, variant: str) -> dict[str, str]:
-    source = _theme_source(theme_no)
+    return _label_for_source(_theme_source(theme_no), variant)
+
+
+def _label_for_source(source: dict[str, Any], variant: str) -> dict[str, str]:
     name = source["zh"]
+    if source.get("brand"):
+        main = source["roles"]["main"]
+        return {
+            "label": f"品牌 {name}｜{VARIANT_LABELS[variant]}",
+            "description": f"品牌主色 {main} 推出的字幕與字卡配色；"
+            + ("淺底深字。" if variant == "paper" else "深底亮字。"),
+        }
     return {
         "label": f"主題 {source['no']} {name}｜{VARIANT_LABELS[variant]}",
         "description": (
@@ -148,12 +203,16 @@ def _label(theme_no: str, variant: str) -> dict[str, str]:
 
 def build(theme_nos: list[str], replace: bool = False) -> list[dict[str, str]]:
     """Generate packs; merge into the manifest unless ``replace`` is set."""
+    return build_sources([_theme_source(no) for no in theme_nos], replace=replace)
+
+
+def build_sources(sources: list[dict[str, Any]], replace: bool = False) -> list[dict[str, str]]:
     import contract_registry  # noqa: PLC0415
 
     entries = []
-    for theme_no in theme_nos:
+    for source in sources:
         for variant in ("paper", "navy"):
-            pack = pack_for(theme_no, variant)
+            pack = pack_for_source(source, variant)
             errors = contract_registry.validate_artifact("style_pack", pack)
             if errors:
                 raise SystemExit(f"{pack['id']} failed validation: {'; '.join(errors)}")
@@ -161,7 +220,11 @@ def build(theme_nos: list[str], replace: bool = False) -> list[dict[str, str]]:
             (INSTANCES / filename).write_text(
                 json.dumps(pack, ensure_ascii=False, indent=2) + "\n", "utf-8"
             )
-            entries.append({"id": pack["id"], "file": filename, **_label(theme_no, variant)})
+            if source.get("brand"):
+                check = caption_contrast(pack)
+                if check["text_on_outline"] < 4.5 or check["keyword_on_outline"] < 3.0:
+                    raise SystemExit(f"{pack['id']} caption contrast too low: {check}")
+            entries.append({"id": pack["id"], "file": filename, **_label_for_source(source, variant)})
     merged = entries
     if not replace:
         fresh = {entry["id"] for entry in entries}
@@ -174,8 +237,9 @@ def build(theme_nos: list[str], replace: bool = False) -> list[dict[str, str]]:
     return entries
 
 
-def load_manifest(path: Path = MANIFEST) -> list[dict[str, str]]:
+def load_manifest(path: Path | None = None) -> list[dict[str, str]]:
     """Read and strictly validate the theme-pack manifest (empty if absent)."""
+    path = MANIFEST if path is None else path
     if not path.is_file():
         return []
     try:
@@ -211,7 +275,27 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("themes", nargs="*", help="palette-catalog numbers or 'kwons'")
     b.add_argument("--replace", action="store_true", help="rewrite the manifest with only these themes")
     sub.add_parser("list", help="show packs in the manifest")
+    br = sub.add_parser("brand", help="generate a paper/navy pack pair from one brand colour")
+    br.add_argument("slug", help="pack id part, e.g. dtown → theme-dtown-paper / theme-dtown-navy")
+    br.add_argument("--color", required=True, help="brand primary colour #RRGGBB")
+    br.add_argument("--accent", help="optional brand accent #RRGGBB (default: derived)")
+    br.add_argument("--name", help="display name, e.g. D-Town")
     args = parser.parse_args(argv)
+    if args.cmd == "brand":
+        source = brand_source(args.slug, args.color, args.accent, args.name)
+        catalog_ids = {f"theme-{str(e['no']).lower()}-paper" for e in _palettes()} | {"theme-kwons-paper"}
+        if f"theme-{args.slug}-paper" in catalog_ids:
+            raise SystemExit(f"{args.slug} collides with a palette-catalog theme id")
+        for entry in load_manifest():
+            if entry["id"] in (f"theme-{args.slug}-paper", f"theme-{args.slug}-navy") \
+                    and not entry["label"].startswith("品牌 "):
+                raise SystemExit(f"{args.slug} would overwrite existing non-brand pack {entry['id']}")
+        for entry in build_sources([source]):
+            pack = json.loads((INSTANCES / entry["file"]).read_text("utf-8"))
+            print(json.dumps({"id": entry["id"], "label": entry["label"],
+                              "palette": pack["tokens"]["palette"],
+                              "caption_contrast": caption_contrast(pack)}, ensure_ascii=False))
+        return 0
     if args.cmd == "build":
         themes = args.themes or list(_fx_theme().PRESETS)
         for entry in build(themes, replace=args.replace):
