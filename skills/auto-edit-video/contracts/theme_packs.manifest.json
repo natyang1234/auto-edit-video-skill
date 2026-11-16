@@ -324,6 +324,18 @@
       "file": "style_pack__theme_seeklight_navy.json",
       "label": "品牌 尋光者｜深底",
       "description": "品牌主色 #9C7638 推出的字幕與字卡配色；深底亮字。"
+    },
+    {
+      "id": "theme-neo-paper",
+      "file": "style_pack__theme_neo_paper.json",
+      "label": "品牌 NEO｜紙底",
+      "description": "品牌主色 #9A5B2D 推出的字幕與字卡配色；淺底深字。"
+    },
+    {
+      "id": "theme-neo-navy",
+      "file": "style_pack__theme_neo_navy.json",
+      "label": "品牌 NEO｜深底",
+      "description": "品牌主色 #9A5B2D 推出的字幕與字卡配色；深底亮字。"
     }
   ]
 }
