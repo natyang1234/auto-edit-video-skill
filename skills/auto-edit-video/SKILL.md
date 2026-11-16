@@ -425,6 +425,19 @@ License evidence for the bundled `v2` assets: [assets/sfx/README.md](assets/sfx/
 
 ### 8. Render and verify
 
+**Explainer check sheets (2026-11-16, distilled from dashi-animationstyle, MIT).**
+For kinetic-explainer / card-heavy videos, before showing nat the final, run
+`python3 "$SKILL/scripts/explainer_check.py" --video renders/final.mp4 --state working/editor_state.json --out qa/explainer-check`
+(keywords come from emphasis/title/card overlays; or `--keyword 詞@秒`, or
+`--transcript <final-cut transcript_words.json> --keywords 詞,詞`). It writes three
+sheets plus `report.json`: ① `richness.png` — a frame every 2.5 s, red when the
+picture above the caption band has not moved for more than 2 s (add a secondary
+motion there); ② `beats.png` — each keyword 0.1 s before and 0.35 s after it is
+spoken: 卡上 / 提早 / 沒變化 (fix these) / 前後都在動 (presenter moving, judge by eye);
+③ `small480.png` — keyword frames at 480 px wide: captions and keywords must still
+read. Look at all three images, fix, re-render, re-run; `--strict` exits 1 while
+anything is flagged. Pure talking-head cut-only output skips this.
+
 Render original-resolution assets with the bundled page-editor FFmpeg renderer,
 or choose one discovered primary renderer before building the timeline. Final
 renders started from the Studio automatically run the bundled delivery QA and
