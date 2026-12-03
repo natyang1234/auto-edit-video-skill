@@ -122,7 +122,7 @@ def catalog(refresh: bool = False) -> dict[str, Any]:
         "themes": theme_nos, "default_theme": "kwons",
         "thumb_base": "/fx-thumbs/",
         "font_roles": list(FONT_ROLES),
-        "fonts": [{k: v for k, v in e.items() if k not in {"file_digest", "file"}} for e in fonts_catalog()["fonts"]],
+        "fonts": [{k: v for k, v in e.items() if k not in {"file_digest", "file", "faces"}} for e in fonts_catalog()["fonts"]],
         "fonts_version": fonts_catalog()["version"],
     }
     return _CATALOG
@@ -200,11 +200,33 @@ def fonts_catalog(refresh: bool = False) -> dict[str, Any]:
             # to the digest but cannot be compared to the pin; they stay family-resolved.
             verified = bool(file_digest) and (is_ttc or (bool(pinned) and file_digest == pinned))
             digest.update(f"{fid}:{file_digest}:{int(verified)}\n".encode())
+            # 2026-12-04: optional per-weight static files; each face needs its own sha256
+            # pin, a mismatching face is dropped alone and the primary file stays as before.
+            faces: list[dict[str, Any]] = []
+            if verified and not is_ttc:
+                for fc in f.get("faces") or []:
+                    if not isinstance(fc, dict):
+                        continue
+                    fn = str(fc.get("file") or "")
+                    w, fst = fc.get("weight"), fc.get("style") or "normal"
+                    if not fn or "/" in fn or ".." in fn or fn.startswith(".") or os.path.splitext(fn)[1].lower() not in (".ttf", ".otf"):
+                        continue
+                    if isinstance(w, bool) or not isinstance(w, int) or not 100 <= w <= 900 or fst not in ("normal", "italic"):
+                        continue
+                    fp = fonts_dir / fn
+                    fd = "" if fp.is_symlink() else _file_digest(fp)
+                    ok = bool(fd) and fd == str(fc.get("sha256") or "")
+                    digest.update(f"{fid}:face:{w}:{fst}:{fd}:{int(ok)}\n".encode())
+                    if ok:
+                        faces.append({"weight": w, "style": fst, "path": str(fp), "digest": fd})
+                # two files for one weight/style is ambiguous: drop that weight/style entirely
+                keys = [(x["weight"], x["style"]) for x in faces]
+                faces = [x for x in faces if keys.count((x["weight"], x["style"])) == 1]
             entries.append({"id": fid, "family": fam, "label": str(f.get("label") or fam), "role": f.get("role") or "display",
                             "lang": f.get("lang") or "sys", "cat": f.get("cat") or "", "note": f.get("note") or "",
                             "sample": f.get("sample") or "Aa", "google": f.get("google") or "", "github": bool(f.get("github")), "verified": verified,
                             "src": "family" if (is_ttc or not verified) else "file",
-                            "file": str(file_path) if (verified and not is_ttc and file_path) else "", "file_digest": file_digest})
+                            "file": str(file_path) if (verified and not is_ttc and file_path) else "", "file_digest": file_digest, "faces": faces})
     except (OSError, ValueError):
         entries = []
     _FONTS = {"fonts": entries, "by_id": {e["id"]: e for e in entries}, "version": digest.hexdigest()[:16], "stamp": stamp}
@@ -235,11 +257,17 @@ def families_for(font_ids: Any) -> dict[str, str]:
             if r in FONT_ROLES and isinstance(i, str) and i in by_id and by_id[i]["verified"]}
 
 
-def font_files_for(font_ids: Any) -> dict[str, str]:
-    """family → verified file path, for the renderer to declare @font-face against the exact bytes."""
+def font_files_for(font_ids: Any) -> dict[str, Any]:
+    """family → verified file path, or → [{path, weight, style}] when the catalog pins per-weight
+    faces (2026-12-04), for the renderer to declare @font-face against the exact bytes."""
     by_id = fonts_catalog()["by_id"]
-    return {by_id[i]["family"]: by_id[i]["file"] for r, i in (font_ids or {}).items()
-            if r in FONT_ROLES and isinstance(i, str) and i in by_id and by_id[i]["verified"] and by_id[i]["file"]}
+    out: dict[str, Any] = {}
+    for r, i in (font_ids or {}).items():
+        if r in FONT_ROLES and isinstance(i, str) and i in by_id and by_id[i]["verified"] and by_id[i]["file"]:
+            e = by_id[i]
+            out[e["family"]] = ([{"path": x["path"], "weight": x["weight"], "style": x["style"]} for x in e["faces"]]
+                                if e.get("faces") else e["file"])
+    return out
 
 
 def fonts_digest_for(state: dict[str, Any]) -> str:
@@ -251,7 +279,7 @@ def fonts_digest_for(state: dict[str, Any]) -> str:
         if isinstance(o, dict) and o.get("type") == "fx" and isinstance(o.get("font_ids"), dict):
             for r, i in sorted(o["font_ids"].items()):
                 e = cat["by_id"].get(i)
-                h.update(f"{o.get('id')}:{r}:{i}:{e['file_digest'] if e else '-'}\n".encode())
+                h.update(f"{o.get('id')}:{r}:{i}:{e['file_digest'] if e else '-'}:{','.join(x['digest'] for x in e.get('faces', [])) if e else ''}\n".encode())
     return h.hexdigest()[:16]
 
 
