@@ -198,11 +198,12 @@ class FxPreviewBrowserTests(unittest.TestCase):
             trigger = page.locator('[data-add-type="fx"]')
             trigger.click()
             page.locator("#fx-preview-dialog[open]").wait_for()
-            # Preserve the original 168 effects and verify every installed
-            # extension by identity, including omissions and duplicate cards.
-            effects = fx_overlay.catalog()["effects"]
+            # Check the source menu independently of the server projection.
+            # Preserve the original 168 and the 128 additions, allowing growth.
+            menu = fx_overlay.skill_dir() / "menu" / "effects.json"
+            effects = json.loads(menu.read_text(encoding="utf-8"))["effects"]
             numbers = [effect["num"] for effect in effects]
-            self.assertTrue(set(range(1, 169)).issubset(numbers))
+            self.assertEqual(set(range(1, 297)) - set(numbers), set())
             self.assertEqual(len(numbers), len(set(numbers)))
             expected = [effect["code"] for effect in effects]
             self.assertEqual(len(expected), len(set(expected)))
