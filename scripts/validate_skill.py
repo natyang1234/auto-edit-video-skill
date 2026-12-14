@@ -57,6 +57,15 @@ def validate(skill: Path) -> list[str]:
 
     required = [
         "scripts/auto_edit.py",
+        "scripts/word_captions.py",
+        "scripts/timeline_director.py",
+        "scripts/visual_review.py",
+        "scripts/revision_history.py",
+        "references/REFINE.zh-TW.md",
+        "references/WORD_CAPTIONS.md",
+        "references/TIMELINE_DIRECTOR.md",
+        "references/VISUAL_REVIEW.md",
+        "references/STUDIO_IMPORT.md",
         "scripts/editor_server.py",
         "scripts/render_editor_timeline.py",
         "scripts/render_cut.py",

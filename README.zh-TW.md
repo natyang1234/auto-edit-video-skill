@@ -1,5 +1,7 @@
 # Auto Edit Video 自動剪輯 Skill
 
+[局部精修操作](skills/auto-edit-video/references/REFINE.zh-TW.md) · 新增逐詞動態字幕、指定秒數局部修改、畫面比對及版本復原。畫面比對需安裝 Pillow。
+
 這是一個可攜式 [Agent Skill](https://agentskills.io/)。使用者只要交給本機 Agent 一個 A-roll／口播影片檔，Agent 就自行建立本機單字時間碼轉錄與專案，提出保守刪剪、輸出新的 MP4 並執行 QA。另提供選配的 loopback-only Studio，可從本機匯入影片、描述剪輯需求、選擇五種確定性導演策略、產生最多十段語意精華，並逐段改字幕／圖層、預覽，再以單段或整批方式 QA、核可與下載。
 
 [English](README.md)

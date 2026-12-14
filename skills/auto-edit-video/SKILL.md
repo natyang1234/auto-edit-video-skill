@@ -1,6 +1,6 @@
 ---
 name: auto-edit-video
-description: "Edit a local video file end to end: transcript, conservative cuts (silence, fillers, stutters, repeats), export MP4, QA. Use when the user gives a video path and asks to auto edit, clean up speech, or make a short highlight. Local Studio UI only if asked. No external upload; CapCut only as the semi-auto `export-capcut` draft (nat polishes in CapCut)."
+description: "Edit a local video file end to end: transcript, conservative cuts (silence, fillers, stutters, repeats), export MP4, QA. Use when the user gives a video path and asks to auto edit, clean up speech, or make a short highlight. Also use for 逐字追色、局部精修、字幕移位、畫面前後比對 and reversible revision requests. Local Studio UI only if asked. No external upload; CapCut only as the semi-auto `export-capcut` draft (nat polishes in CapCut)."
 ---
 
 # Auto Edit Video
@@ -27,7 +27,7 @@ If the optional skill is absent, continue the existing workflow.
 
 ### Optional filmcraft references
 
-For a creative edit that needs shot choice, composition, grading, motivated edit points, slide speed ramps, or explicitly requested cinematic sound, consult the relevant item in `~/.claude/skills/edit-style-profiles/references/filmcraft-foundations/README.md` on this workstation; open only the required recipe. Put the selected source timecodes, decision and clip scope in `working/filmcraft-decisions.md`, with unperformed checks marked `PENDING`. This route contributes planning guidance only; keep this package’s current renderer, cut, asset and approval gates intact. Cut-only and transcode jobs do not acquire a creative checkpoint.
+For a creative edit that needs shot choice, composition, grading, motivated edit points, slide speed ramps, or explicitly requested cinematic sound, consult the relevant item in `~/.claude/skills/edit-style-profiles/references/filmcraft-foundations/README.md` on this workstation; open only the required recipe. Put the request, selected source timecodes, decision, QA status and clip scope in `working/filmcraft-decisions.md`, with unperformed checks marked `PENDING`. This route contributes planning guidance only; keep this package’s current renderer, cut, asset and approval gates intact. Cut-only and transcode jobs do not acquire a creative checkpoint.
 
 ### Automatic asset-gap sourcing (nat, 2026-10-29)
 
@@ -47,6 +47,19 @@ Internally, run preflight, initialize a project, generate a local word-timed tra
 
 If no highlight or length is requested, clean the full video conservatively. When the user selects a platform and `short`, `medium`, or `long`, use the platform matrix in the Agent-first specification. A user-specified number of seconds overrides the profile. Use `auto` only when the user asks the agent to choose: after transcription, select the smallest profile that preserves a complete idea. Never pad, stretch, or change playback speed merely to hit a target.
 
+### Targeted edits and review
+
+For 逐字字幕、繁中精修、復原 or 修前修後比對, read [the revision workflow](references/REFINE.zh-TW.md).
+Use `auto_edit.py word-captions`, `timeline-director` and `visual-review` only as needed.
+Keep the original media, existing approvals and project state intact. Treat revised files
+as new candidates requiring fresh QA and review. Never infer exact speech timing.
+
+For talking-head visual QA, B-roll alignment, face-safe captions or audio checks, read
+`~/.claude/skills/edit-style-profiles/references/talking-head-visual-qa.md` if installed.
+At render QA inspect the approved transcript, plan, actual frames and audio report.
+Record PASS/FAIL/PENDING or N/A with a reason. Keep cut-only gates unchanged.
+If the optional recipe is absent, say so and continue the standalone QA path.
+
 ## Local Studio GUI (only when explicitly requested)
 
 Read [references/PAGE_EDITOR.md](references/PAGE_EDITOR.md), then launch:
@@ -57,55 +70,9 @@ python3 "$SKILL/scripts/auto_edit.py" studio \
   --host 127.0.0.1 --port 8765 --open
 ```
 
-The Studio accepts one browser File stream over loopback, validates its size,
-extension, MIME, container, streams, duration, resolution, and frame rate, then
-atomically creates an immutable project-owned source copy. It runs local
-Whisper, a default-on loopback Ollama whole-transcript context pass, low-risk
-edit analysis, overlay planning, and transcript-grounded highlight planning
-without setting any human approval. Partial semantic coverage stops planning.
-
-The GUI supports platform and duration presets, a natural-language editing
-brief, five deterministic strategy profiles, up to ten sourced highlight
-proposals, per-clip keep/reject and timing/title edits, editable captions,
-title/cards/animations and licensed project assets, clip-scoped timeline
-preview, separate clip rendering, and one-queue final rendering for every
-explicitly approved highlight. These profiles are tested heuristic
-strategies, not five autonomous LLM agents.
-
-Studio source language includes `zh-en` for Chinese/English code switching and
-an optional semicolon-separated terminology glossary. The separate subtitle
-calibration field accepts audited `canonical=alias|alias` rules such as
-`複數=富數;It is=意思;例句=音譽句`; replacements preserve the matched source time
-span, reuse Whisper word boundaries where possible, and optional manifest
-`start`/`end` scopes constrain ambiguous aliases. Auto and Chinese source modes also prompt local Whisper to retain
-incidental English spelling. Import writes both
-`working/transcript_review.json`, `working/transcript_calibration.json`, and
-`working/transcript_orthography.json`. The contextual pass writes
-`working/transcript_semantic_review.json`, checks every caption against the
-numbered whole-document transcript plus previous and next context, separately
-verifies proposed patches, applies only exact
-minimal time-scoped high-confidence corrections, and leaves uncertain wording
-pending. It never treats model confidence as approval and never sends the
-transcript beyond loopback. Import then
-bounds the prompt and excludes long glossary sentences so English hints do not
-degrade adjacent Chinese, safely repairs close spellings or split tokens, and
-creates readable caption chunks from word timings. After declared-rule/glossary
-correction and before contextual review, `zh-TW`, `zh-en`, and auto-detected
-Chinese transcripts are normalized with the vendored OpenCC `s2twp` Taiwan
-dictionary. Contextual patches therefore target Taiwan Traditional text. Every
-step completes before any SRT, GUI, highlight, or card artifact is built. Latin
-text and word timings remain unchanged. Explicit `zh-CN` is the supported
-opt-out.
-
-Director profiles control copy, captions, cards, and motion language. The
-separate video-template selector controls source framing and compositing: three
-templates are fixed (`camera_motion=none`), two opt into reframe/punch motion,
-and three use a local rembg subject mask over solid, project-owned image, or
-project-owned looping-video backgrounds. Cutout controls include subject X/Y/
-scale. Treat the browser cutout view as a positioning guide and render a preview
-MP4 to review real mask edges. Never substitute a cloud background-removal API.
-If the local rembg environment or model is absent, leave those templates
-disabled and report the missing capability.
+Before importing footage, read [Studio import and review](references/STUDIO_IMPORT.md)
+for immutable intake, transcript and glossary handling, semantic coverage,
+highlight selection, visual planning and optional dependencies.
 
 Brand caption colours (2026-11-16): `scripts/theme_packs.py brand <slug> --color "#RRGGBB" [--accent "#RRGGBB"] --name 品牌名`
 turns one brand colour into a `theme-<slug>-paper|navy` pack pair (caption text,

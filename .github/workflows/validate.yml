@@ -15,7 +15,7 @@ jobs:
       - name: Install FFmpeg and CJK font
         run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
       - name: Install pinned test dependencies (match the local python3.14 runtime)
-        run: python3 -m pip install --break-system-packages fonttools==4.62.1 pytest==9.0.2
+        run: python3 -m pip install --break-system-packages fonttools==4.62.1 pytest==9.0.2 Pillow==11.3.0
       - name: Validate package
         run: python3 scripts/validate_skill.py
       - name: Run unit tests

@@ -131,6 +131,19 @@ tree_manifest() {
   local tree="$1"
   (
     cd "$tree"
+    if command -v python3 >/dev/null 2>&1; then
+      managed_file_list . | python3 -c '
+import hashlib, sys
+for line in sys.stdin.buffer:
+    name = line.rstrip(b"\n")
+    digest = hashlib.sha256()
+    with open(name, "rb") as source:
+        for block in iter(lambda: source.read(1048576), b""):
+            digest.update(block)
+    sys.stdout.buffer.write(digest.hexdigest().encode() + b"\t" + line)
+'
+      exit $?
+    fi
     managed_file_list . | while IFS= read -r relative_file; do
       digest="$(shasum -a 256 "$relative_file" | awk '{print $1}')"
       printf '%s\t%s\n' "$digest" "$relative_file"

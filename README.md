@@ -1,5 +1,7 @@
 # Auto Edit Video Skill
 
+[Local revisions](skills/auto-edit-video/references/REFINE.zh-TW.md) · Word-timed ASS, scoped timeline plans, visual comparison and undo/redo. Visual review requires Pillow. See each command’s `--help`.
+
 A portable [Agent Skill](https://agentskills.io/) for reviewed, non-destructive automatic A-roll video editing. Give a local agent one source video; the agent creates its own local word-timed transcript and project, then produces cut proposals, an edited MP4, and delivery QA. An optional loopback-only Studio adds local video import, editing intent, five deterministic director profiles, up to ten transcript-grounded highlights, editable captions/layers, preview, and approval-bound single or batch final downloads.
 
 [繁體中文](README.zh-TW.md)

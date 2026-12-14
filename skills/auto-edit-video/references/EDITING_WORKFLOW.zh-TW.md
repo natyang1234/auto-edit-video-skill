@@ -15,6 +15,8 @@
 
 ## 階段 5 可選工具路由
 
+- **有真人入鏡＋字幕的口播片（含只用內建字幕的片）**：排版前讀 [口播剪輯預設四條](~/.claude/skills/edit-style-profiles/references/talking-head-default-rules.md)。字幕預設放下巴以下、小一級；整支渲染前先做關鍵定格靜態審核；口白講到留言或數字時畫面同步演出。不適用的片寫 `N/A`。
+
 - 主口播剪輯可沿用 `auto-edit-video` 內建字幕。正式字幕樣式交給 [skill-captions](~/.claude/skills/skill-captions/SKILL.md)：它只處理外觀與燒錄，必須先有最終音訊的真實時間碼及 `caption-qc.json` 通過；沒有最終時間碼時先走 [ra-audio-to-subtitles](~/.claude/skills/ra-audio-to-subtitles/SKILL.md)。不得按字數、場景長度或 TTS 片段長度猜時間。
 - 字幕樣式／關鍵詞色：依需求使用 [skill-captions](~/.claude/skills/skill-captions/SKILL.md)；主題色可查 [palette-catalog](~/.claude/skills/palette-catalog/SKILL.md)。Auto Edit 主題包由 `auto-edit-video/scripts/theme_packs.py` 建立。
 - 特效元件：在 `edit-style-profiles/hyperframes-blocks/` 選現有 HyperFrames block；Auto Edit 的特效 overlay 由 `auto-edit-video/scripts/fx_overlay.py` 渲染。HyperFrames 是底層 renderer／block 路由，不另列為 skill。

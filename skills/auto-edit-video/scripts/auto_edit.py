@@ -6371,9 +6371,22 @@ def cmd_export_capcut(args: argparse.Namespace) -> int:
     return 0
 
 
+# Keep each optional tool's native help, parsing and exit code. The fixed
+# map never takes script names or shell expressions from the request.
+REVISION_TOOLS = {
+    "word-captions": ("word_captions.py", "Time text effects to speech"),
+    "timeline-director": ("timeline_director.py", "Plan or render targeted edits"),
+    "revision": ("revision_history.py", "Record, select, undo or redo local render versions"),
+    "visual-review": ("visual_review.py", "Inspect rendered frames and compare versions"),
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+
+    for name, (_, summary) in REVISION_TOOLS.items():
+        sub.add_parser(name, help=summary)
 
     preflight = sub.add_parser("preflight", help="Check installed editing capabilities")
     preflight.set_defaults(func=cmd_preflight)
@@ -6858,6 +6871,9 @@ def maybe_reexec_for_caption_engine(argv: list[str]) -> None:
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] in REVISION_TOOLS:
+        script = Path(__file__).resolve().with_name(REVISION_TOOLS[sys.argv[1]][0])
+        return subprocess.run([sys.executable, str(script), *sys.argv[2:]]).returncode
     maybe_reexec_for_caption_engine(sys.argv)
     args = build_parser().parse_args()
     return int(args.func(args))

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.0 (2026-12-14)
+
+- Add optional word-timed ASS captions, scoped timeline plans, visual rechecks and reversible render selection. Studio approval stays separate.
+- Reconcile talking-head pacing and placement guidance. Move Studio import details into a linked reference.
+- Check installer manifests in one Python process when available, keeping the shell fallback.
+
 ## 1.9.0 (2026-09-04)
 
 ### Six-category SFX layer with v1/v2 catalogs and explicit/advisory placement
