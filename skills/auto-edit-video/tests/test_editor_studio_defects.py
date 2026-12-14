@@ -204,8 +204,26 @@ class PipelineWriteRaceTests(_StudioBrowserCase):
         manifest = self.read_json("project.json")
         manifest["project_dir"] = str(self.project)
         self.write_json("project.json", manifest)
-        self.set_pipeline_state("running", phase="semantic_calibration")
         self.start_server()
+        # A live Studio writer holds a reservation. A disk flag alone is a
+        # crashed run and must not leave the director locked.
+        with self.server.project_lock:
+            self.server.pipeline_active_owner = object()
+            self.set_pipeline_state("running", phase="semantic_calibration")
+
+    def test_interrupted_pipeline_does_not_lock_director(self) -> None:
+        with self.server.project_lock:
+            self.server.pipeline_active_owner = None
+        self.assertEqual(self.server.public_pipeline_status()["error_code"], "pipeline_interrupted")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=str(CHROME), headless=True)
+            page = browser.new_page()
+            page.goto(self.url, wait_until="networkidle")
+            card = page.locator("#director-grid .director-card").first
+            card.wait_for()
+            self.assertFalse(card.is_disabled())
+            self.assertTrue(page.locator("#director-pipeline-note").is_hidden())
+            browser.close()
 
     def set_pipeline_state(self, state: str, phase: str = "idle") -> None:
         self.write_json(
@@ -261,7 +279,9 @@ class PipelineWriteRaceTests(_StudioBrowserCase):
 
             # (c) When the pipeline finishes the panel picks the new content up
             # on its own and the director unlocks.
-            self.set_pipeline_state("needs_review")
+            with self.server.project_lock:
+                self.set_pipeline_state("needs_review")
+                self.server.pipeline_active_owner = None
             page.wait_for_function(
                 "() => document.querySelector('#director-pipeline-note').hidden",
                 timeout=15000,

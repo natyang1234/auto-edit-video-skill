@@ -13,6 +13,7 @@ SKILL_TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SKILL_TESTS))
 
 import test_editor_browser as _editor_browser  # noqa: E402
+import fx_overlay  # noqa: E402
 
 CHROME = _editor_browser.CHROME
 sync_playwright = _editor_browser.sync_playwright
@@ -197,7 +198,16 @@ class FxPreviewBrowserTests(unittest.TestCase):
             trigger = page.locator('[data-add-type="fx"]')
             trigger.click()
             page.locator("#fx-preview-dialog[open]").wait_for()
-            self.assertEqual(page.locator("#fx-preview-grid .fx-preview-card").count(), 168)
+            # Preserve the original 168 effects and verify every installed
+            # extension by identity, including omissions and duplicate cards.
+            effects = fx_overlay.catalog()["effects"]
+            numbers = [effect["num"] for effect in effects]
+            self.assertTrue(set(range(1, 169)).issubset(numbers))
+            self.assertEqual(len(numbers), len(set(numbers)))
+            expected = [effect["code"] for effect in effects]
+            self.assertEqual(len(expected), len(set(expected)))
+            cards = page.locator("#fx-preview-grid .fx-preview-card")
+            self.assertCountEqual(cards.evaluate_all("els => els.map(el => el.dataset.fxCode)"), expected)
             self.assertIn("卡片為風格示意", page.locator(".fx-preview-catalog-note").inner_text())
             preview_count_before_b1 = len(posted)
             page.locator("#fx-preview-search").fill("B1")
